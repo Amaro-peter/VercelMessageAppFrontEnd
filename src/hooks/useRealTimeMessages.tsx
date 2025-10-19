@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { EncryptedMessage } from '../e2e/interface/ICryptoProvider';
+import { API_BASE } from '../config/api';
 
 interface Message {
   id?: number;
@@ -24,7 +25,7 @@ interface UseRealTimeMessagesProps {
 export const useRealTimeMessages = ({
   currentUser,
   otherUser,
-  apiBaseUrl = 'https://6729874dcd84.ngrok-free.app/api',
+  apiBaseUrl = `${API_BASE}/api`,
   pollingInterval = 5000,
   enabled = true,
   onDecryptMessage,

@@ -5,6 +5,7 @@ import { useMessageSender } from '../hooks/useMessageSender';
 import { useRealTimeMessages } from '../hooks/useRealTimeMessages';
 import { useCryptography } from '../hooks/useCryptography';
 import { CryptoAlgorithm, CryptoProviderFactory } from '../e2e/factory/CryptoProviderFactory';
+import { API_BASE } from '../config/api';
 
 const MessagePage = () => {
   const [messageContent, setMessageContent] = useState('');
@@ -79,7 +80,7 @@ const MessagePage = () => {
   } = useCryptography({
     userId: getCurrentUser(),
     algorithm: selectedAlgorithm,
-    apiBaseUrl: 'https://6729874dcd84.ngrok-free.app/api',
+    apiBaseUrl: `${API_BASE}/api`,
     initializeImmediately: false
   });
 

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { EncryptedMessage } from '../e2e/interface/ICryptoProvider';
+import { API_BASE } from '../config/api';
 
 interface Message {
   id?: number;
@@ -23,7 +24,7 @@ interface UseMessageSenderReturn {
   error: string | null;
 }
 
-export const useMessageSender = (apiBaseUrl: string = 'https://6729874dcd84.ngrok-free.app/api'): UseMessageSenderReturn => {
+export const useMessageSender = (apiBaseUrl: string = `${API_BASE}/api`): UseMessageSenderReturn => {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 

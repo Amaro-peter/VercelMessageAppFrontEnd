@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { API_BASE } from "../config/api";
 
 interface Message {
   id?: number;
@@ -8,7 +9,7 @@ interface Message {
   timestamp?: string;
 }
 
-export const useConversation = (apiBaseUrl: string = 'https://6729874dcd84.ngrok-free.app/api') => {
+export const useConversation = (apiBaseUrl: string = `${API_BASE}/api`) => {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 

@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import type { ICryptoProvider, EncryptedMessage, KeyPair } from '../e2e/interface/ICryptoProvider';
 import { CryptoProviderFactory, CryptoAlgorithm } from '../e2e/factory/CryptoProviderFactory';
 import { KeyManager } from '../e2e/KeyManager';
+import { API_BASE } from '../config/api';
 
 interface UseCryptographyProps {
   userId: string;
@@ -40,7 +41,7 @@ const logCrypto = (action: string, data?: any) => {
 export const useCryptography = ({ 
   userId, 
   algorithm = CryptoAlgorithm.CRYSTAL_KYBER_MLKEM1024,
-  apiBaseUrl = 'https://6729874dcd84.ngrok-free.app/api',
+  apiBaseUrl = `${API_BASE}/api`,
   initializeImmediately = false // MODIFICADO: padrão false
 }: UseCryptographyProps): UseCryptographyReturn => {
   const [isInitialized, setIsInitialized] = useState<boolean>(false);

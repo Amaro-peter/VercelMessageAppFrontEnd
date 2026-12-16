@@ -1,5 +1,11 @@
 import { useNavigate } from 'react-router-dom';
 import useSession from '../hooks/useSession';
+import './welcome.css';
+
+const IDENTITIES = [
+  { letter: 'A', username: 'userA@gmail.com' },
+  { letter: 'B', username: 'userB@gmail.com' },
+];
 
 const WelcomePage = () => {
   const { selectUser } = useSession();
@@ -11,19 +17,27 @@ const WelcomePage = () => {
   };
 
   return (
-    <div className="container-fluid vh-100 d-flex align-items-center justify-content-center bg-light">
-      <div className="card shadow text-center p-4" style={{ maxWidth: 480 }}>
-        <div className="card-body">
-          <p className="lead mb-4">
-            Bem-vindo ao app de mensagens de criptografia pós-quântica. Comece a sua experiência.
-          </p>
-          <div className="d-grid gap-2">
-            <button type="button" className="btn btn-primary btn-lg" onClick={() => start('userA@gmail.com')}>Começar como User A</button>
-            <button type="button" className="btn btn-outline-primary btn-lg" onClick={() => start('userB@gmail.com')}>Começar como User B</button>
-          </div>
+    <main className="welcome">
+      <section className="welcome__card">
+        <h1 className="welcome__title">
+          Bem-vindo ao app de mensagens de criptografia pós-quântica.
+        </h1>
+        <p className="welcome__lead">Comece a sua experiência.</p>
+        <div className="welcome__choices">
+          {IDENTITIES.map(({ letter, username }) => (
+            <button
+              key={letter}
+              type="button"
+              className="welcome__choice"
+              onClick={() => start(username)}
+            >
+              <span className="welcome__badge" aria-hidden="true">{letter}</span>
+              <span className="welcome__choice-label">Começar como User {letter}</span>
+            </button>
+          ))}
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 };
 

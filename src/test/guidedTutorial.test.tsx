@@ -67,4 +67,17 @@ describe('guided tutorial', () => {
 
     expect(screen.queryByText(/Pronto!/)).not.toBeInTheDocument();
   });
+
+  it.each([
+    [start, 'Clique em', 'Painel E2E'],
+    [{ ...start, panelOpen: true }, 'Escolha na lista', 'CRYSTALS-KYBER (MlKem…)'],
+    [{ ...start, panelOpen: true, algorithmChosen: true }, 'Clique em', 'Confirmar Algoritmo'],
+    [{ ...start, algorithmConfirmed: true }, 'Clique em', 'Inicializar Criptografia'],
+    [{ ...start, algorithmConfirmed: true, cryptoInitialized: true }, 'Digite sua mensagem e clique em', 'Enviar (E2E)'],
+  ])('shows a preview of the control to use (%#)', (progress, instruction, control) => {
+    render(<GuidedTutorial progress={progress} />);
+
+    expect(screen.getByText(instruction)).toBeInTheDocument();
+    expect(screen.getByText(control)).toBeInTheDocument();
+  });
 });

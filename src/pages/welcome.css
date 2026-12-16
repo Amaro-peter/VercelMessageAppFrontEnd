@@ -1,0 +1,126 @@
+/* Welcome screen. Lattice points: ML-KEM's security comes from module lattices. */
+.welcome {
+  --ink: #14213d;
+  --blue: #0d6efd;
+  --blue-deep: #0a58ca;
+  --paper: #f3f6fc;
+  --lattice: #c9d5ee;
+  --muted: #4a5878;
+
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background-color: var(--paper);
+  background-image: radial-gradient(var(--lattice) 1.5px, transparent 1.6px);
+  background-size: 28px 28px;
+  background-position: 14px 14px;
+}
+
+.welcome__card {
+  width: min(560px, 100%);
+  padding: 48px 44px 40px;
+  background: #fff;
+  border: 1px solid #dce4f5;
+  border-radius: 20px;
+  box-shadow: 0 24px 48px -28px rgba(20, 33, 61, 0.45);
+  text-align: center;
+}
+
+.welcome__title {
+  margin: 0 auto 12px;
+  max-width: 18ch;
+  color: var(--ink);
+  font-size: clamp(1.75rem, 4.2vw, 2.4rem);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.welcome__lead {
+  margin: 0 0 32px;
+  color: var(--muted);
+  font-size: 1.125rem;
+}
+
+.welcome__choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.welcome__choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: left;
+  background: #fff;
+  border: 2px solid #d5def2;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease, background-color 150ms ease;
+}
+
+.welcome__choice:hover {
+  border-color: var(--blue);
+  background-color: #f5f9ff;
+  box-shadow: 0 10px 22px -14px rgba(13, 110, 253, 0.65);
+  transform: translateY(-2px);
+}
+
+.welcome__choice:active {
+  transform: translateY(0);
+  box-shadow: none;
+}
+
+.welcome__choice:focus-visible {
+  outline: 3px solid #ffc107;
+  outline-offset: 3px;
+}
+
+.welcome__badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: #fff;
+  font-size: 1.1rem;
+  font-weight: 800;
+  background: var(--blue);
+  border-radius: 50%;
+  transition: background-color 150ms ease;
+}
+
+.welcome__choice:hover .welcome__badge {
+  background: var(--blue-deep);
+}
+
+.welcome__choice-label {
+  line-height: 1.25;
+}
+
+@media (max-width: 480px) {
+  .welcome__card {
+    padding: 36px 22px 28px;
+  }
+
+  .welcome__choices {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome__choice,
+  .welcome__badge {
+    transition: none;
+  }
+
+  .welcome__choice:hover {
+    transform: none;
+  }
+}

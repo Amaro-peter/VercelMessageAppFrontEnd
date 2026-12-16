@@ -116,7 +116,10 @@ const MessagePage = () => {
   };
   const tutorialStep = tutorialDismissed ? null : currentTutorialStep(tutorialProgress);
   const tutorialHint = (target: TutorialTarget) =>
-    tutorialStep?.target === target ? { 'aria-describedby': TUTORIAL_WHY_ID } : {};
+    tutorialStep?.target === target ? { 'aria-describedby': TUTORIAL_WHY_ID, 'data-tutorial-target': target } : {};
+  // Area to spotlight when it is larger than the control itself (e.g. field + send button)
+  const tutorialSpot = (target: TutorialTarget) =>
+    tutorialStep?.target === target ? { 'data-tutorial-spot': target } : {};
   const tutorialClass = (target: TutorialTarget) =>
     tutorialStep?.target === target ? ' tutorial-target' : '';
 
@@ -824,7 +827,7 @@ const MessagePage = () => {
         <div className="row bg-white border-top">
           <div className="col-12 p-3">
             <form onSubmit={handleSendMessage}>
-              <div className="input-group">
+              <div className="input-group" {...tutorialSpot('message-input')}>
                 <input
                   type="text"
                   className={`form-control ${sendError ? 'is-invalid' : ''}${tutorialClass('message-input')}`}

@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { routes } from '../routes/router';
 
-const WELCOME = 'Bem-vindo ao app de mensagens de criptografia pós-quântica. Comece a sua experiência.';
+const WELCOME = 'Bem-vindo ao app de mensagens de criptografia pós-quântica.';
+const WELCOME_CTA = 'Comece a sua experiência.';
 
 function openAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
@@ -16,7 +17,8 @@ describe('welcome → chat flow', () => {
   it('opening the site shows the welcome message and a start button for each user', () => {
     openAt('/');
 
-    expect(screen.getByText(WELCOME)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: WELCOME })).toBeInTheDocument();
+    expect(screen.getByText(WELCOME_CTA)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Começar como User A' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Começar como User B' })).toBeInTheDocument();
   });
@@ -40,13 +42,13 @@ describe('welcome → chat flow', () => {
     const router = openAt('/');
 
     expect(router.state.location.pathname).toBe('/');
-    expect(screen.getByText(WELCOME)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: WELCOME })).toBeInTheDocument();
   });
 
   it('sends a visitor who has not chosen a user back to the welcome screen', async () => {
     const router = openAt('/messages');
 
-    expect(await screen.findByText(WELCOME)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: WELCOME })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/');
   });
 
@@ -93,7 +95,7 @@ describe('welcome → chat flow', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Sair' }));
 
-    expect(await screen.findByText(WELCOME)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: WELCOME })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/');
     await userEvent.click(screen.getByRole('button', { name: 'Começar como User B' }));
     expect(await screen.findByRole('heading', { name: /Chat com User A/ })).toBeInTheDocument();

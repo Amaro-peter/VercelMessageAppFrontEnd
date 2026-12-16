@@ -28,6 +28,15 @@ export class CryptoProviderFactory {
     return providerFactory();
   }
 
+  /** Provider whose getAlgorithmName() is `name` (e.g. a key's or message's algorithm), or null. */
+  static createProviderByName(name: string): ICryptoProvider | null {
+    for (const factory of this.providers.values()) {
+      const provider = factory();
+      if (provider.getAlgorithmName() === name) return provider;
+    }
+    return null;
+  }
+
   static registerProvider(algorithm: CryptoAlgorithm, factory: () => ICryptoProvider): void {
     this.providers.set(algorithm, factory);
   }

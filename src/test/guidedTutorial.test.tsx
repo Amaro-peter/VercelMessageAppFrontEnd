@@ -24,7 +24,7 @@ describe('guided tutorial', () => {
 
   it.each([
     [{ panelOpen: true }, 'Passo 2 de 6', 'Escolha o algoritmo ML-KEM',
-      '512, 768 ou 1024: quanto maior, mais segurança e chaves maiores. User A e User B precisam escolher o mesmo.'],
+      '512, 768 ou 1024: quanto maior, mais segurança e chaves maiores.'],
     [{ panelOpen: true, algorithmChosen: true }, 'Passo 3 de 6', 'Clique em Confirmar Algoritmo',
       'O algoritmo fica fixo durante esta sessão.'],
     [{ algorithmConfirmed: true }, 'Passo 4 de 6', 'Clique em Inicializar Criptografia',

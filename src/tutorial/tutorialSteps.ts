@@ -42,7 +42,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     number: 2,
     title: 'Escolha o algoritmo ML-KEM',
-    why: '512, 768 ou 1024: quanto maior, mais segurança e chaves maiores. User A e User B precisam escolher o mesmo.',
+    why: '512, 768 ou 1024: quanto maior, mais segurança e chaves maiores.',
     target: 'algorithm-select',
     instruction: 'Escolha na lista',
     control: { label: 'CRYSTALS-KYBER (MlKem…)', look: 'select' },

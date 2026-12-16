@@ -83,7 +83,7 @@ describe('welcome → chat flow', () => {
 
     await userEvent.click(panelButton);
     expect(screen.getByRole('combobox')).toHaveAccessibleDescription(
-      '512, 768 ou 1024: quanto maior, mais segurança e chaves maiores. User A e User B precisam escolher o mesmo.');
+      '512, 768 ou 1024: quanto maior, mais segurança e chaves maiores.');
 
     await userEvent.click(screen.getByRole('button', { name: 'Pular tutorial' }));
     expect(screen.getByRole('combobox')).not.toHaveAccessibleDescription();

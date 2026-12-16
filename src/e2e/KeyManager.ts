@@ -11,6 +11,7 @@ interface StoredKeyPair {
 
 export class KeyManager {
   private static readonly STORAGE_KEY_PREFIX = 'e2e_keys_';
+  private static readonly KEYRING_PREFIX = 'e2e_keyring_';
   private cryptoProvider: ICryptoProvider;
 
   constructor(algorithm: CryptoAlgorithm = CryptoAlgorithm.CRYSTAL_KYBER_MLKEM512) {
@@ -40,6 +41,10 @@ export class KeyManager {
 
   /** Stores a key pair received from the server (base64, same encoding as exportPublicKey). */
   storeKeyPair(userId: string, publicKey: string, privateKey: string): KeyPair {
+    const previous = this.getStoredKeyRecord(userId);
+    if (previous && previous.publicKey !== publicKey) {
+      this.archiveRecord(userId, previous);
+    }
     const keyPair: KeyPair = {
       publicKey: this.cryptoProvider.importPublicKey(publicKey),
       privateKey: this.cryptoProvider.importPrivateKey(privateKey)
@@ -93,6 +98,12 @@ export class KeyManager {
   }
 
   async ensureKeyPair(userId: string): Promise<KeyPair> {
+    // A pair made for another variant is kept in the key ring (to read older messages)
+    // and replaced by a pair for the chosen algorithm.
+    const record = this.getStoredKeyRecord(userId);
+    if (record && record.algorithm !== this.cryptoProvider.getAlgorithmName()) {
+      this.archiveRecord(userId, record);
+    }
     let keyPair = this.getStoredKeyPair(userId);
     
     if (!keyPair) {
@@ -112,9 +123,46 @@ export class KeyManager {
     return publicKey ? this.cryptoProvider.exportPublicKey(publicKey) : null;
   }
 
-  clearKeys(userId: string): void {
-    const storageKey = this.getStorageKey(userId);
-    localStorage.removeItem(storageKey);
+  /**
+   * Removes the current pair. By default it stays in the key ring so older messages remain
+   * readable; pass archive=false when the pair was handed to the server (escrow at logout).
+   */
+  clearKeys(userId: string, archive: boolean = true): void {
+    const record = this.getStoredKeyRecord(userId);
+    if (archive && record) {
+      this.archiveRecord(userId, record);
+    }
+    localStorage.removeItem(this.getStorageKey(userId));
+  }
+
+  /** Keeps a pair only for decrypting (e.g. a pending key of another variant claimed at login). */
+  archiveKeyPair(userId: string, publicKey: string, privateKey: string, algorithm: string): void {
+    this.archiveRecord(userId, { publicKey, privateKey, algorithm, createdAt: new Date().toISOString(), userId });
+  }
+
+  /** Every pair this browser can decrypt with: the current one first, then the key ring. */
+  getDecryptionKeys(userId: string): StoredKeyPair[] {
+    const current = this.getStoredKeyRecord(userId);
+    return [...(current ? [current] : []), ...this.readKeyring(userId)];
+  }
+
+  private archiveRecord(userId: string, record: StoredKeyPair): void {
+    const ring = this.readKeyring(userId);
+    if (ring.some((k) => k.publicKey === record.publicKey)) return;
+    localStorage.setItem(this.getKeyringKey(userId), JSON.stringify([record, ...ring]));
+  }
+
+  private readKeyring(userId: string): StoredKeyPair[] {
+    try {
+      const raw = localStorage.getItem(this.getKeyringKey(userId));
+      return raw ? JSON.parse(raw) as StoredKeyPair[] : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private getKeyringKey(userId: string): string {
+    return `${KeyManager.KEYRING_PREFIX}${userId}`;
   }
 
   private getStorageKey(userId: string): string {

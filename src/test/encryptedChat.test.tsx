@@ -80,6 +80,12 @@ describe('encrypted chat guided by the tutorial (real ML-KEM, backend faked at H
       userId: 'userA@gmail.com',
     }));
     const backend = new FakeBackend();
+    // B wrote to A while A's key was still the old ML-KEM-512 one.
+    backend.messages.push({
+      id: 1, sender: 'userB@gmail.com', receiver: 'userA@gmail.com', content: '[ENCRYPTED]',
+      timestamp: new Date().toISOString(), encrypted: true,
+      encryptedData: await kyber512.encrypt('Mensagem para a chave antiga', old.publicKey),
+    });
     vi.stubGlobal('fetch', vi.fn(backend.fetch));
     vi.stubGlobal('alert', vi.fn());
     const user = userEvent.setup();
@@ -102,6 +108,55 @@ describe('encrypted chat guided by the tutorial (real ML-KEM, backend faked at H
     const kyber768 = providerFor(KYBER768)!;
     const toA = await kyber768.encrypt('Oi A, de B', kyber768.importPublicKey(published.publicKey));
     expect(await kyber768.decrypt(toA, kyber768.importPrivateKey(stored.privateKey))).toBe('Oi A, de B');
+
+    // The old pair stays in this browser's key ring, so the message sent to it is still readable.
+    expect(await screen.findByText('Mensagem para a chave antiga', {}, { timeout: 20000 })).toBeInTheDocument();
   }, 30000);
+
+  it('A (ML-KEM-512) and B (ML-KEM-1024) talk: each message uses the recipient key\'s algorithm', async () => {
+    const backend = new FakeBackend();
+    vi.stubGlobal('fetch', vi.fn(backend.fetch));
+    vi.stubGlobal('alert', vi.fn());
+    const user = userEvent.setup();
+    render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/'] })} />);
+
+    const startAs = async (who: string, option: string) => {
+      await user.click(await screen.findByRole('button', { name: `Começar como ${who}` }));
+      await user.click(await screen.findByRole('button', { name: 'Painel E2E' }));
+      await user.selectOptions(screen.getByRole('combobox'), option);
+      await user.click(screen.getByRole('button', { name: 'Confirmar Algoritmo' }));
+      await user.click(screen.getAllByRole('button', { name: 'Inicializar Criptografia' })[0]);
+      await screen.findByText('Passo 5 de 6', {}, { timeout: 10000 });
+      await user.click(screen.getByRole('button', { name: 'Entendi' }));
+    };
+    const send = async (text: string) => {
+      await user.type(screen.getByPlaceholderText(/Digite sua mensagem/), text);
+      await user.click(screen.getByRole('button', { name: /Enviar \(E2E\)/ }));
+      await screen.findByText('Pronto! Sua mensagem foi enviada com criptografia pós-quântica.', {}, { timeout: 10000 });
+    };
+
+    await startAs('User A', 'CRYSTALS-KYBER (MlKem512)');
+    await send('Oi B, daqui é o 512');
+    await user.click(screen.getByRole('button', { name: 'Sair' }));
+
+    // B chose 1024 although a 512 key was waiting for them: no error, the waiting message is readable.
+    await startAs('User B', 'CRYSTALS-KYBER (MlKem1024)');
+    expect(await screen.findByText('Oi B, daqui é o 512', {}, { timeout: 20000 })).toBeInTheDocument();
+    expect(screen.queryByText(/Há mensagens pendentes/)).not.toBeInTheDocument();
+    await send('Oi A, aqui é o 1024');
+
+    // B's published key is a real ML-KEM-1024 key (FIPS 203: 1568 bytes).
+    const bKey = backend.keys.get('userB@gmail.com')!;
+    expect(bKey.algorithm).toBe('CRYSTALS-KYBER (MlKem1024) + AES-GCM');
+    expect(atob(bKey.publicKey)).toHaveLength(1568);
+
+    // B's reply was locked with A's key (512), and A's key (escrowed by "Sair") opens it.
+    const reply = backend.messages.find((m) => m.sender === 'userB@gmail.com')!;
+    expect(reply).toMatchObject({ encrypted: true, content: '[ENCRYPTED]' });
+    expect(reply.encryptedData!.algorithm).toBe('CRYSTALS-KYBER (MlKem512) + AES-GCM');
+    const kyber512 = providerFor('CRYSTALS-KYBER (MlKem512) + AES-GCM')!;
+    const aPrivate = kyber512.importPrivateKey(backend.keys.get('userA@gmail.com')!.escrowedPrivateKey!);
+    expect(await kyber512.decrypt(reply.encryptedData!, aPrivate)).toBe('Oi A, aqui é o 1024');
+  }, 60000);
 });
 

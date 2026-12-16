@@ -19,7 +19,7 @@ interface UseCryptographyReturn {
   decryptMessage: (encryptedMessage: EncryptedMessage) => Promise<string>;
   getPublicKey: () => string | null;
   exchangePublicKeys: (recipientUserId: string, recipientPublicKey: string) => void;
-  fetchPublicKeyFromServer: (userId: string) => Promise<string | null>;
+  fetchPublicKeyFromServer: (userId: string) => Promise<RecipientKey | null>;
   uploadPublicKeyToServer: (publicKey: string) => Promise<boolean>;
   regenerateKeys: () => Promise<void>;
   clearKeys: () => void;
@@ -30,8 +30,14 @@ interface UseCryptographyReturn {
   initializeCryptography: () => Promise<void>; // NOVO: função manual de inicialização
 }
 
-// Armazenamento temporário para chaves públicas de outros usuários
-const publicKeysCache = new Map<string, Uint8Array>();
+/** A user's public key as published, with the algorithm it belongs to. */
+interface RecipientKey {
+  publicKey: string;
+  algorithm: string;
+}
+
+// Armazenamento temporário para chaves públicas de outros usuários (com o algoritmo de cada uma)
+const publicKeysCache = new Map<string, { key: Uint8Array; algorithm: string }>();
 
 // Função helper para logs detalhados
 const logCrypto = (action: string, data?: any) => {
@@ -92,8 +98,8 @@ export const useCryptography = ({
 
     // Chaves em cache
     logCrypto(`📦 Chaves em cache (${publicKeysCache.size}):`);
-    publicKeysCache.forEach((key, recipientId) => {
-      logCrypto(`  - ${recipientId}:`, key.length + ' bytes');
+    publicKeysCache.forEach((entry, recipientId) => {
+      logCrypto(`  - ${recipientId}:`, `${entry.key.length} bytes (${entry.algorithm})`);
     });
 
     logCrypto('==================');
@@ -138,20 +144,19 @@ export const useCryptography = ({
     }
   }, [apiBaseUrl]);
 
-  // Função para buscar chave pública do servidor
-  const fetchPublicKeyFromServer = useCallback(async (targetUserId: string): Promise<string | null> => {
+  // Chave pública publicada de um usuário. null = ele ainda não tem chave no servidor (404);
+  // erro = servidor indisponível (quem chama decide se usa uma cópia em cache).
+  const fetchPublicKeyFromServer = useCallback(async (targetUserId: string): Promise<RecipientKey | null> => {
     logCrypto(`🌐 Buscando chave pública do servidor para: ${targetUserId}`);
-    
+
+    const serverAvailable = await checkServerAvailability();
+    if (!serverAvailable) {
+      throw new Error(`Servidor indisponível ao buscar a chave de ${targetUserId}`);
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
     try {
-      const serverAvailable = await checkServerAvailability();
-      if (!serverAvailable) {
-        logCrypto(`⚠️ Servidor não disponível para buscar chave de ${targetUserId}`);
-        return null;
-      }
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-
       const response = await fetch(`${apiBaseUrl}/users/public-key/${encodeURIComponent(targetUserId)}`, {
         method: 'GET',
         headers: {
@@ -160,31 +165,22 @@ export const useCryptography = ({
         signal: controller.signal
       });
 
-      clearTimeout(timeoutId);
-
+      if (response.status === 404) {
+        logCrypto(`❌ Chave pública não encontrada no servidor para: ${targetUserId}`);
+        return null;
+      }
       if (!response.ok) {
-        if (response.status === 404) {
-          logCrypto(`❌ Chave pública não encontrada no servidor para: ${targetUserId}`);
-          return null;
-        }
         throw new Error(`Erro HTTP: ${response.status}`);
       }
 
       const data = await response.json();
-      const publicKey = data.publicKey || null;
-      
-      if (publicKey) {
-        logCrypto(`✅ Chave pública encontrada no servidor para ${targetUserId}:`, publicKey.substring(0, 50) + '...');
+      if (!data.publicKey || !data.algorithm) {
+        return null;
       }
-      
-      return publicKey;
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        logCrypto(`⏰ Timeout ao buscar chave pública para ${targetUserId}`);
-      } else {
-        logCrypto(`❌ Erro ao buscar chave pública do servidor para ${targetUserId}:`, err);
-      }
-      return null;
+      logCrypto(`✅ Chave pública encontrada no servidor para ${targetUserId} (${data.algorithm}):`, data.publicKey.substring(0, 50) + '...');
+      return { publicKey: data.publicKey, algorithm: data.algorithm };
+    } finally {
+      clearTimeout(timeoutId);
     }
   }, [apiBaseUrl, checkServerAvailability]);
 
@@ -258,13 +254,13 @@ export const useCryptography = ({
     | { status: 'none' }
     | { status: 'algorithm-mismatch'; pendingAlgorithm: string };
 
-  const claimServerGeneratedKey = useCallback(async (): Promise<ClaimResult> => {
+  const claimServerGeneratedKey = useCallback(async (algorithmName?: string): Promise<ClaimResult> => {
     if (!cryptoProvider) return { status: 'none' };
     try {
       const response = await fetch(`${apiBaseUrl}/users/public-key/${encodeURIComponent(userId)}/claim`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-        body: JSON.stringify({ algorithm: cryptoProvider.getAlgorithmName() })
+        body: JSON.stringify({ algorithm: algorithmName ?? cryptoProvider.getAlgorithmName() })
       });
       if (response.status === 409) {
         const body = await response.json();
@@ -281,7 +277,7 @@ export const useCryptography = ({
   }, [userId, apiBaseUrl, cryptoProvider]);
 
   // Destinatário sem chave (nunca fez login): o servidor gera uma para ele.
-  const provisionPublicKeyOnServer = useCallback(async (targetUserId: string): Promise<string | null> => {
+  const provisionPublicKeyOnServer = useCallback(async (targetUserId: string): Promise<RecipientKey | null> => {
     if (!cryptoProvider) return null;
     try {
       const response = await fetch(`${apiBaseUrl}/users/public-key/${encodeURIComponent(targetUserId)}/provision`, {
@@ -295,7 +291,7 @@ export const useCryptography = ({
       }
       const data = await response.json();
       logCrypto(`🆕 Chave gerada pelo servidor para ${targetUserId} (usuário ainda sem chave)`);
-      return data.publicKey || null;
+      return data.publicKey && data.algorithm ? { publicKey: data.publicKey, algorithm: data.algorithm } : null;
     } catch (err) {
       logCrypto(`❌ Erro ao solicitar geração de chave para ${targetUserId}:`, err);
       return null;
@@ -325,7 +321,13 @@ export const useCryptography = ({
       // chave gerada pelo servidor: adotá-la antes de gerar/enviar uma chave local.
       const claim = await claimServerGeneratedKey();
       if (claim.status === 'algorithm-mismatch') {
-        throw new Error(`Há mensagens pendentes cifradas com ${claim.pendingAlgorithm}. Selecione esse algoritmo para lê-las.`);
+        // A chave pendente é de outra variante: guardá-la só para ler as mensagens que já
+        // chegaram e seguir com uma chave do algoritmo escolhido.
+        const pending = await claimServerGeneratedKey(claim.pendingAlgorithm);
+        if (pending.status === 'claimed') {
+          keyManager.archiveKeyPair(userId, pending.publicKey, pending.privateKey, claim.pendingAlgorithm);
+          logCrypto(`📥 Chave pendente (${claim.pendingAlgorithm}) guardada para ler mensagens anteriores`);
+        }
       }
 
       let keyPair: KeyPair;
@@ -363,38 +365,46 @@ export const useCryptography = ({
     }
   }, [userId, keyManager, cryptoProvider, uploadPublicKeyToServer, claimServerGeneratedKey, isInitializing, algorithm]);
 
-  // Obter chave pública de um usuário (cache + servidor)
-  const getRecipientPublicKey = useCallback(async (recipientUserId: string): Promise<Uint8Array> => {
-    if (!cryptoProvider) {
-      throw new Error('CryptoProvider não inicializado');
-    }
-
+  // Obter chave pública de um usuário (cache + servidor), com o algoritmo dela
+  // refresh: busca a chave atual no servidor (o destinatário pode ter trocado de chave ou de
+  // algoritmo); o cache só é usado se o servidor não responder.
+  const getRecipientPublicKey = useCallback(async (
+    recipientUserId: string,
+    refresh: boolean = false,
+  ): Promise<{ key: Uint8Array; algorithm: string }> => {
     logCrypto(`🔍 Obtendo chave pública para destinatário: ${recipientUserId}`);
-    
-    // Verificar cache local primeiro
-    let recipientPublicKey = publicKeysCache.get(recipientUserId);
-    
-    if (recipientPublicKey) {
-      logCrypto(`📦 Chave encontrada no cache para ${recipientUserId}:`, recipientPublicKey.length + ' bytes');
-      return recipientPublicKey;
+
+    const cached = publicKeysCache.get(recipientUserId);
+    if (cached && !refresh) {
+      logCrypto(`📦 Chave encontrada no cache para ${recipientUserId}:`, `${cached.key.length} bytes (${cached.algorithm})`);
+      return cached;
     }
 
-    logCrypto(`🌐 Chave não encontrada no cache, buscando do servidor para: ${recipientUserId}`);
-    
-    // Buscar do servidor se não estiver no cache
-    const publicKeyString = await fetchPublicKeyFromServer(recipientUserId)
-      ?? await provisionPublicKeyOnServer(recipientUserId);
-    if (!publicKeyString) {
+    let published: RecipientKey | null;
+    try {
+      published = await fetchPublicKeyFromServer(recipientUserId);
+    } catch (err) {
+      if (cached) {
+        logCrypto(`📦 Servidor sem resposta para ${recipientUserId}; usando chave do cache`);
+        return cached;
+      }
+      throw err;
+    }
+    // Sem chave publicada (nunca entrou): o servidor gera uma para ele.
+    const recipient = published ?? await provisionPublicKeyOnServer(recipientUserId);
+    if (!recipient) {
       throw new Error(`Chave pública não encontrada para o usuário: ${recipientUserId}`);
     }
-    
-    // Importar e armazenar no cache
-    recipientPublicKey = cryptoProvider.importPublicKey(publicKeyString);
-    publicKeysCache.set(recipientUserId, recipientPublicKey);
-    
-    logCrypto(`✅ Chave importada e armazenada no cache para ${recipientUserId}:`, recipientPublicKey.length + ' bytes');
-    return recipientPublicKey;
-  }, [fetchPublicKeyFromServer, provisionPublicKeyOnServer, cryptoProvider]);
+    const provider = CryptoProviderFactory.createProviderByName(recipient.algorithm);
+    if (!provider) {
+      throw new Error(`Algoritmo da chave de ${recipientUserId} não suportado: ${recipient.algorithm}`);
+    }
+
+    const entry = { key: provider.importPublicKey(recipient.publicKey), algorithm: recipient.algorithm };
+    publicKeysCache.set(recipientUserId, entry);
+    logCrypto(`✅ Chave importada e armazenada no cache para ${recipientUserId}:`, `${entry.key.length} bytes (${entry.algorithm})`);
+    return entry;
+  }, [fetchPublicKeyFromServer, provisionPublicKeyOnServer]);
 
   // Pré-carregar chave do destinatário (otimização)
   const preloadRecipientKey = useCallback(async (recipientUserId: string): Promise<boolean> => {
@@ -425,8 +435,10 @@ export const useCryptography = ({
     }
 
     try {
-      const recipientPublicKey = await getRecipientPublicKey(recipientUserId);
-      const encryptedMessage = await cryptoProvider.encrypt(message, recipientPublicKey);
+      // A mensagem é trancada com o algoritmo da chave do destinatário, qualquer que seja o seu.
+      const recipient = await getRecipientPublicKey(recipientUserId, true);
+      const provider = CryptoProviderFactory.createProviderByName(recipient.algorithm) ?? cryptoProvider;
+      const encryptedMessage = await provider.encrypt(message, recipient.key);
       
       logCrypto(`✅ Mensagem criptografada com sucesso para ${recipientUserId}`, {
         originalLength: message.length,
@@ -450,20 +462,38 @@ export const useCryptography = ({
     }
 
     try {
+      // Mensagens chegam trancadas com a chave que era a sua no momento do envio: tenta a
+      // atual e as anteriores (chaveiro) do mesmo algoritmo da mensagem.
+      const candidates = (keyManager?.getDecryptionKeys(userId) ?? [])
+        .filter((k) => !encryptedMessage.algorithm || k.algorithm === encryptedMessage.algorithm);
+      let lastError: unknown = null;
+      for (const candidate of candidates) {
+        const provider = CryptoProviderFactory.createProviderByName(candidate.algorithm);
+        if (!provider) continue;
+        try {
+          const decrypted = await provider.decrypt(encryptedMessage, provider.importPrivateKey(candidate.privateKey));
+          logCrypto(`✅ Mensagem descriptografada com sucesso (${candidate.algorithm})`);
+          return decrypted;
+        } catch (err) {
+          lastError = err;
+        }
+      }
+      if (candidates.length > 0) {
+        throw lastError ?? new Error('Nenhuma chave deste navegador abre esta mensagem');
+      }
+
       const decryptedMessage = await cryptoProvider.decrypt(encryptedMessage, userKeyPair.privateKey);
-      
       logCrypto(`✅ Mensagem descriptografada com sucesso`, {
         encryptedSize: JSON.stringify(encryptedMessage).length,
         decryptedLength: decryptedMessage.length
       });
-      
       return decryptedMessage;
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Erro na descriptografia';
       logCrypto(`❌ Falha ao descriptografar mensagem:`, err);
       throw new Error(`Falha ao descriptografar mensagem: ${errorMessage}`);
     }
-  }, [isInitialized, userKeyPair, cryptoProvider]);
+  }, [isInitialized, userKeyPair, cryptoProvider, keyManager, userId]);
 
   // Obter chave pública do usuário atual
   const getPublicKey = useCallback((): string | null => {
@@ -492,7 +522,7 @@ export const useCryptography = ({
     
     try {
       const publicKeyBytes = cryptoProvider.importPublicKey(recipientPublicKey);
-      publicKeysCache.set(recipientUserId, publicKeyBytes);
+      publicKeysCache.set(recipientUserId, { key: publicKeyBytes, algorithm: cryptoProvider.getAlgorithmName() });
       
       logCrypto(`✅ Chave pública armazenada manualmente para ${recipientUserId}:`, publicKeyBytes.length + ' bytes');
     } catch (err) {
@@ -582,7 +612,7 @@ export const useCryptography = ({
     }
 
     if (escrowed) {
-      keyManager.clearKeys(userId);
+      keyManager.clearKeys(userId, false);
       logCrypto(`🔐 Chave de ${userId} guardada no servidor e removida deste navegador`);
     } else if (stored) {
       logCrypto(`⚠️ Chave de ${userId} mantida neste navegador (não foi guardada no servidor)`);

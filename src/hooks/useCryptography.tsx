@@ -23,6 +23,7 @@ interface UseCryptographyReturn {
   uploadPublicKeyToServer: (publicKey: string) => Promise<boolean>;
   regenerateKeys: () => Promise<void>;
   clearKeys: () => void;
+  escrowAndClearKeys: () => Promise<boolean>;
   preloadRecipientKey: (recipientUserId: string) => Promise<boolean>;
   getCachedKeys: () => string[];
   debugKeys: () => void;
@@ -250,6 +251,57 @@ export const useCryptography = ({
     }
   }, [userId, apiBaseUrl, checkServerAvailability, cryptoProvider]);
 
+  // Chave gerada pelo servidor enquanto este usuário estava offline (ainda sem chave):
+  // é entregue uma única vez no login e então removida do servidor.
+  type ClaimResult =
+    | { status: 'claimed'; publicKey: string; privateKey: string }
+    | { status: 'none' }
+    | { status: 'algorithm-mismatch'; pendingAlgorithm: string };
+
+  const claimServerGeneratedKey = useCallback(async (): Promise<ClaimResult> => {
+    if (!cryptoProvider) return { status: 'none' };
+    try {
+      const response = await fetch(`${apiBaseUrl}/users/public-key/${encodeURIComponent(userId)}/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        body: JSON.stringify({ algorithm: cryptoProvider.getAlgorithmName() })
+      });
+      if (response.status === 409) {
+        const body = await response.json();
+        return { status: 'algorithm-mismatch', pendingAlgorithm: body.pendingAlgorithm };
+      }
+      if (!response.ok) return { status: 'none' };
+      const data = await response.json();
+      logCrypto(`📥 Chave gerada pelo servidor recebida para ${userId}`);
+      return { status: 'claimed', publicKey: data.publicKey, privateKey: data.privateKey };
+    } catch (err) {
+      logCrypto(`⚠️ Não foi possível verificar chave pendente no servidor para ${userId}:`, err);
+      return { status: 'none' };
+    }
+  }, [userId, apiBaseUrl, cryptoProvider]);
+
+  // Destinatário sem chave (nunca fez login): o servidor gera uma para ele.
+  const provisionPublicKeyOnServer = useCallback(async (targetUserId: string): Promise<string | null> => {
+    if (!cryptoProvider) return null;
+    try {
+      const response = await fetch(`${apiBaseUrl}/users/public-key/${encodeURIComponent(targetUserId)}/provision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        body: JSON.stringify({ algorithm: cryptoProvider.getAlgorithmName() })
+      });
+      if (!response.ok) {
+        logCrypto(`❌ Servidor não gerou chave para ${targetUserId}:`, await response.text());
+        return null;
+      }
+      const data = await response.json();
+      logCrypto(`🆕 Chave gerada pelo servidor para ${targetUserId} (usuário ainda sem chave)`);
+      return data.publicKey || null;
+    } catch (err) {
+      logCrypto(`❌ Erro ao solicitar geração de chave para ${targetUserId}:`, err);
+      return null;
+    }
+  }, [apiBaseUrl, cryptoProvider]);
+
   // MODIFICADO: Inicializar criptografia como função manual
   const initializeCryptography = useCallback(async () => {
     if (!userId || isInitializing || initializationRef.current || !keyManager || !cryptoProvider) {
@@ -269,7 +321,20 @@ export const useCryptography = ({
     setError(null);
 
     try {
-      const keyPair = await keyManager.ensureKeyPair(userId);
+      // Mensagens recebidas enquanto este usuário não tinha chave foram cifradas com uma
+      // chave gerada pelo servidor: adotá-la antes de gerar/enviar uma chave local.
+      const claim = await claimServerGeneratedKey();
+      if (claim.status === 'algorithm-mismatch') {
+        throw new Error(`Há mensagens pendentes cifradas com ${claim.pendingAlgorithm}. Selecione esse algoritmo para lê-las.`);
+      }
+
+      let keyPair: KeyPair;
+      if (claim.status === 'claimed') {
+        keyPair = keyManager.storeKeyPair(userId, claim.publicKey, claim.privateKey);
+        logCrypto(`🔑 Chave gerada pelo servidor adotada para ${userId}`);
+      } else {
+        keyPair = await keyManager.ensureKeyPair(userId);
+      }
       setUserKeyPair(keyPair);
 
       // Log da chave gerada/carregada
@@ -277,7 +342,8 @@ export const useCryptography = ({
       logCrypto(`🔑 Par de chaves carregado para ${userId}:`, publicKeyString.substring(0, 50) + '...');
 
       // Tentar enviar chave pública para o servidor após inicialização
-      const uploadSuccess = await uploadPublicKeyToServer(publicKeyString);
+      // (a chave adotada do servidor já está registrada lá)
+      const uploadSuccess = claim.status === 'claimed' || await uploadPublicKeyToServer(publicKeyString);
       if (uploadSuccess) {
         logCrypto(`✅ Chave pública sincronizada com sucesso no servidor`);
       } else {
@@ -295,7 +361,7 @@ export const useCryptography = ({
       setIsInitializing(false);
       initializationRef.current = false;
     }
-  }, [userId, keyManager, cryptoProvider, uploadPublicKeyToServer, isInitializing, algorithm]);
+  }, [userId, keyManager, cryptoProvider, uploadPublicKeyToServer, claimServerGeneratedKey, isInitializing, algorithm]);
 
   // Obter chave pública de um usuário (cache + servidor)
   const getRecipientPublicKey = useCallback(async (recipientUserId: string): Promise<Uint8Array> => {
@@ -316,7 +382,8 @@ export const useCryptography = ({
     logCrypto(`🌐 Chave não encontrada no cache, buscando do servidor para: ${recipientUserId}`);
     
     // Buscar do servidor se não estiver no cache
-    const publicKeyString = await fetchPublicKeyFromServer(recipientUserId);
+    const publicKeyString = await fetchPublicKeyFromServer(recipientUserId)
+      ?? await provisionPublicKeyOnServer(recipientUserId);
     if (!publicKeyString) {
       throw new Error(`Chave pública não encontrada para o usuário: ${recipientUserId}`);
     }
@@ -327,7 +394,7 @@ export const useCryptography = ({
     
     logCrypto(`✅ Chave importada e armazenada no cache para ${recipientUserId}:`, recipientPublicKey.length + ' bytes');
     return recipientPublicKey;
-  }, [fetchPublicKeyFromServer, cryptoProvider]);
+  }, [fetchPublicKeyFromServer, provisionPublicKeyOnServer, cryptoProvider]);
 
   // Pré-carregar chave do destinatário (otimização)
   const preloadRecipientKey = useCallback(async (recipientUserId: string): Promise<boolean> => {
@@ -490,6 +557,44 @@ export const useCryptography = ({
     logCrypto(`✅ Chaves limpas para ${userId}`);
   }, [userId, keyManager]);
 
+  // Logout: envia o par de chaves ao servidor (devolvido no próximo login, em qualquer
+  // dispositivo, via /claim) e só então apaga a cópia local. Se o servidor não confirmar,
+  // a chave fica neste navegador para que nenhuma mensagem se torne ilegível.
+  const escrowAndClearKeys = useCallback(async (): Promise<boolean> => {
+    if (!userId || !keyManager) return false;
+
+    const stored = keyManager.getStoredKeyRecord(userId);
+    let escrowed = false;
+    if (stored) {
+      try {
+        const response = await fetch(`${apiBaseUrl}/users/public-key/${encodeURIComponent(userId)}/escrow`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+          body: JSON.stringify({ publicKey: stored.publicKey, privateKey: stored.privateKey, algorithm: stored.algorithm })
+        });
+        escrowed = response.ok;
+        if (!escrowed) {
+          logCrypto(`⚠️ Servidor recusou guardar a chave de ${userId}:`, await response.text());
+        }
+      } catch (err) {
+        logCrypto(`⚠️ Falha ao enviar chave de ${userId} ao servidor no logout:`, err);
+      }
+    }
+
+    if (escrowed) {
+      keyManager.clearKeys(userId);
+      logCrypto(`🔐 Chave de ${userId} guardada no servidor e removida deste navegador`);
+    } else if (stored) {
+      logCrypto(`⚠️ Chave de ${userId} mantida neste navegador (não foi guardada no servidor)`);
+    }
+
+    setUserKeyPair(null);
+    setIsInitialized(false);
+    publicKeysCache.clear();
+    initializationRef.current = false;
+    return escrowed;
+  }, [userId, keyManager, apiBaseUrl]);
+
   // REMOVIDO: useEffect automático - agora só inicializa manualmente
   useEffect(() => {
     if (userId && initializeImmediately && !isInitialized && !isInitializing) {
@@ -520,6 +625,7 @@ export const useCryptography = ({
     uploadPublicKeyToServer,
     regenerateKeys,
     clearKeys,
+    escrowAndClearKeys,
     preloadRecipientKey,
     getCachedKeys,
     debugKeys,

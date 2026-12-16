@@ -38,6 +38,33 @@ export class KeyManager {
     }
   }
 
+  /** Stores a key pair received from the server (base64, same encoding as exportPublicKey). */
+  storeKeyPair(userId: string, publicKey: string, privateKey: string): KeyPair {
+    const keyPair: KeyPair = {
+      publicKey: this.cryptoProvider.importPublicKey(publicKey),
+      privateKey: this.cryptoProvider.importPrivateKey(privateKey)
+    };
+    const storedKeyPair: StoredKeyPair = {
+      publicKey,
+      privateKey,
+      algorithm: this.cryptoProvider.getAlgorithmName(),
+      createdAt: new Date().toISOString(),
+      userId
+    };
+    localStorage.setItem(this.getStorageKey(userId), JSON.stringify(storedKeyPair));
+    return keyPair;
+  }
+
+  /** Stored key pair as saved (base64 strings + algorithm name), or null. */
+  getStoredKeyRecord(userId: string): StoredKeyPair | null {
+    try {
+      const storedData = localStorage.getItem(this.getStorageKey(userId));
+      return storedData ? JSON.parse(storedData) as StoredKeyPair : null;
+    } catch {
+      return null;
+    }
+  }
+
   getStoredKeyPair(userId: string): KeyPair | null {
     try {
       const storageKey = this.getStorageKey(userId);

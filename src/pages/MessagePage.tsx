@@ -73,6 +73,7 @@ const MessagePage = () => {
     decryptMessage,
     getPublicKey,
     clearKeys: clearCryptoKeys,
+    escrowAndClearKeys,
     preloadRecipientKey,
     getCachedKeys,
     debugKeys,
@@ -279,10 +280,11 @@ const MessagePage = () => {
   };
 
   // MODIFICADO: Logout com limpeza completa de estados
-  const handleLogout = () => {
+  const handleLogout = async () => {
     clearMessages();
     if (cryptoEnabled) {
-      clearCryptoKeys();
+      // Guarda a chave no servidor para ler, no próximo login, o que chegar enquanto offline
+      await escrowAndClearKeys();
     }
     setAlgorithmConfirmed(false);
     setAlgorithmLocked(false);

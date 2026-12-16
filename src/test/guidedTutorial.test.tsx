@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import GuidedTutorial from '../tutorial/GuidedTutorial';
+import type { TutorialProgress } from '../tutorial/tutorialSteps';
+
+const start: TutorialProgress = {
+  panelOpen: false,
+  algorithmChosen: false,
+  algorithmConfirmed: false,
+  cryptoInitialized: false,
+  messageSent: false,
+};
+
+describe('guided tutorial', () => {
+  it('starts at step 1: open the E2E panel, with why', () => {
+    render(<GuidedTutorial progress={start} />);
+
+    expect(screen.getByText('Passo 1 de 5')).toBeInTheDocument();
+    expect(screen.getByText('Abra o Painel E2E')).toBeInTheDocument();
+    expect(screen.getByText('Ali você configura a criptografia pós-quântica desta conversa.')).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ panelOpen: true }, 'Passo 2 de 5', 'Escolha o algoritmo ML-KEM',
+      '512, 768 ou 1024: quanto maior, mais segurança e chaves maiores. User A e User B precisam escolher o mesmo.'],
+    [{ panelOpen: true, algorithmChosen: true }, 'Passo 3 de 5', 'Clique em Confirmar Algoritmo',
+      'O algoritmo fica fixo durante esta sessão.'],
+    [{ algorithmConfirmed: true }, 'Passo 4 de 5', 'Clique em Inicializar Criptografia',
+      'Seu par de chaves ML-KEM é preparado neste navegador e sua chave pública é publicada no servidor.'],
+    [{ algorithmConfirmed: true, cryptoInitialized: true }, 'Passo 5 de 5', 'Escreva e envie uma mensagem',
+      'Ela é cifrada com a chave pública do outro usuário (ML-KEM + AES-GCM) antes de sair do navegador.'],
+  ])('advances with the chat state %o to %s', (state, counter, title, why) => {
+    render(<GuidedTutorial progress={{ ...start, ...state }} />);
+
+    expect(screen.getByText(counter)).toBeInTheDocument();
+    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.getByText(why)).toBeInTheDocument();
+  });
+
+  it('congratulates once an encrypted message was sent', () => {
+    render(<GuidedTutorial progress={{ ...start, algorithmConfirmed: true, cryptoInitialized: true, messageSent: true }} />);
+
+    expect(screen.getByText('Pronto! Sua mensagem foi enviada com criptografia pós-quântica.')).toBeInTheDocument();
+    expect(screen.queryByText(/Passo \d de 5/)).not.toBeInTheDocument();
+  });
+
+  it('goes back to step 1 if the panel is closed before the algorithm is confirmed', () => {
+    render(<GuidedTutorial progress={{ ...start, panelOpen: false, algorithmChosen: true }} />);
+
+    expect(screen.getByText('Passo 1 de 5')).toBeInTheDocument();
+  });
+
+  it('can be skipped with "Pular tutorial"', async () => {
+    render(<GuidedTutorial progress={start} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Pular tutorial' }));
+
+    expect(screen.queryByText('Abra o Painel E2E')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pular tutorial' })).not.toBeInTheDocument();
+  });
+
+  it('closes the completion card with "Fechar"', async () => {
+    render(<GuidedTutorial progress={{ ...start, algorithmConfirmed: true, cryptoInitialized: true, messageSent: true }} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+
+    expect(screen.queryByText(/Pronto!/)).not.toBeInTheDocument();
+  });
+});

@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import useLogin from '../hooks/useLogin';
+import useSession from '../hooks/useSession';
 import { useMessageSender } from '../hooks/useMessageSender';
 import { useRealTimeMessages } from '../hooks/useRealTimeMessages';
 import { useCryptography } from '../hooks/useCryptography';
 import { CryptoAlgorithm, CryptoProviderFactory } from '../e2e/factory/CryptoProviderFactory';
 import { API_BASE } from '../config/api';
+import GuidedTutorial from '../tutorial/GuidedTutorial';
+import { currentTutorialStep, TUTORIAL_WHY_ID, type TutorialProgress, type TutorialTarget } from '../tutorial/tutorialSteps';
 
 const MessagePage = () => {
   const [messageContent, setMessageContent] = useState('');
@@ -14,11 +16,12 @@ const MessagePage = () => {
   const [selectedAlgorithm, setSelectedAlgorithm] = useState<CryptoAlgorithm>(CryptoAlgorithm.CRYSTAL_KYBER_MLKEM512);
   const [algorithmLocked, setAlgorithmLocked] = useState<boolean>(false);
   const [algorithmConfirmed, setAlgorithmConfirmed] = useState<boolean>(false);
-  const [showAlgorithmModal, setShowAlgorithmModal] = useState<boolean>(false);
-  const [hasShownInitialModal, setHasShownInitialModal] = useState<boolean>(false);
+  const [algorithmChosen, setAlgorithmChosen] = useState<boolean>(false);
+  const [encryptedMessageSent, setEncryptedMessageSent] = useState<boolean>(false);
+  const [tutorialDismissed, setTutorialDismissed] = useState<boolean>(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   
-  const { user, logout } = useLogin();
+  const { user, logout } = useSession();
   const { sendMessage, isLoading: isSending, error: sendError } = useMessageSender();
   const navigate = useNavigate();
 
@@ -103,6 +106,20 @@ const MessagePage = () => {
     cryptoInitialized: cryptoInitialized
   });
 
+  // Tutorial guiado: aponta (destaca e descreve) o elemento que o passo atual pede
+  const tutorialProgress: TutorialProgress = {
+    panelOpen: showCryptoPanel,
+    algorithmChosen,
+    algorithmConfirmed,
+    cryptoInitialized,
+    messageSent: encryptedMessageSent,
+  };
+  const tutorialStep = tutorialDismissed ? null : currentTutorialStep(tutorialProgress);
+  const tutorialHint = (target: TutorialTarget) =>
+    tutorialStep?.target === target ? { 'aria-describedby': TUTORIAL_WHY_ID } : {};
+  const tutorialClass = (target: TutorialTarget) =>
+    tutorialStep?.target === target ? ' tutorial-target' : '';
+
   // Scroll para a última mensagem
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -113,8 +130,6 @@ const MessagePage = () => {
     console.log(`✅ Algoritmo confirmado: ${CryptoProviderFactory.getAlgorithmDisplayName(selectedAlgorithm)}`);
     setAlgorithmConfirmed(true);
     setAlgorithmLocked(true);
-    setShowAlgorithmModal(false);
-    // REMOVIDO: setShowCryptoPanel(false); - mantém painel aberto
   };
 
   // MODIFICADO: Função para inicializar criptografia manualmente
@@ -156,25 +171,13 @@ const MessagePage = () => {
     
     console.log(`🔄 Alterando algoritmo de criptografia para: ${newAlgorithm}`);
     setSelectedAlgorithm(newAlgorithm);
+    setAlgorithmChosen(true);
   };
 
-  // MODIFICADO: Efeito para verificar autenticação e mostrar modal apenas uma vez
+  // Sem usuário escolhido na tela de boas-vindas: volta para ela
   useEffect(() => {
-    const savedUser = localStorage.getItem('user');
-    
-    // Se não tem usuário salvo e não tem usuário no hook, redireciona
-    if (!savedUser && !user) {
+    if (!localStorage.getItem('user') && !user) {
       navigate('/');
-      return;
-    }
-
-    // CORRIGIDO: Mostrar modal apenas uma vez ao fazer login e se ainda não foi confirmado
-    if ((savedUser || user) && !algorithmConfirmed && !hasShownInitialModal) {
-      setTimeout(() => {
-        setShowAlgorithmModal(true);
-        setShowCryptoPanel(true);
-        setHasShownInitialModal(true);
-      }, 500);
     }
   }, [user, navigate]);
 
@@ -272,6 +275,9 @@ const MessagePage = () => {
       
       addMessageLocally(messageToAdd);
       setMessageContent('');
+      if (messageData.encrypted) {
+        setEncryptedMessageSent(true);
+      }
       
       setTimeout(() => {
         refreshMessages();
@@ -288,24 +294,9 @@ const MessagePage = () => {
     }
     setAlgorithmConfirmed(false);
     setAlgorithmLocked(false);
-    setHasShownInitialModal(false);
-    setShowAlgorithmModal(false);
     setShowCryptoPanel(false);
     logout();
     navigate('/');
-  };
-
-  // MODIFICADO: Função para fechar modal manualmente
-  const handleCloseModal = () => {
-    setShowAlgorithmModal(false);
-    // Se ainda não confirmou, abrir o painel para facilitar configuração
-    if (!algorithmConfirmed) {
-      setShowCryptoPanel(true);
-    }
-    // NOVO: Se confirmou mas não inicializou, manter painel aberto
-    if (algorithmConfirmed && !cryptoInitialized) {
-      setShowCryptoPanel(true);
-    }
   };
 
   // NOVO: Função para reiniciar sessão que reseta o controle do modal
@@ -315,8 +306,7 @@ const MessagePage = () => {
       clearCryptoKeys();
       setAlgorithmConfirmed(false);
       setAlgorithmLocked(false);
-      setHasShownInitialModal(false);
-      setShowAlgorithmModal(true);
+      setAlgorithmChosen(false);
       setShowCryptoPanel(true);
     }
   };
@@ -347,55 +337,7 @@ const MessagePage = () => {
 
   return (
     <div className="container-fluid vh-100 d-flex flex-column bg-light">
-      {/* Modal para escolha de algoritmo - MODIFICADO */}
-      {showAlgorithmModal && (
-        <div className="modal fade show d-block" tabIndex={-1} style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-dialog-centered">
-            <div className="modal-content">
-              <div className="modal-header bg-primary text-white">
-                <h5 className="modal-title">
-                  <i className="bi bi-shield-lock me-2"></i>
-                  Configuração de Criptografia
-                </h5>
-                <button 
-                  type="button" 
-                  className="btn-close btn-close-white" 
-                  onClick={handleCloseModal}
-                  title="Fechar modal"
-                ></button>
-              </div>
-              <div className="modal-body">
-                <div className="alert alert-info">
-                  <i className="bi bi-info-circle me-2"></i>
-                  <strong>Bem-vindo!</strong> Antes de começar a conversar, escolha o algoritmo de criptografia no Painel E2E abaixo.
-                </div>
-                <p className="text-muted">
-                  O algoritmo selecionado será usado para criptografar todas as suas mensagens. 
-                  Esta escolha não poderá ser alterada durante a sessão.
-                </p>
-              </div>
-              <div className="modal-footer">
-                <div className="d-flex justify-content-between align-items-center w-100">
-                  <div className="text-muted small">
-                    <i className="bi bi-arrow-down me-1"></i>
-                    Configure o algoritmo no painel abaixo e clique em "Confirmar Algoritmo"
-                  </div>
-                  <div className="d-flex gap-2">
-                    <button 
-                      type="button" 
-                      className="btn btn-outline-secondary btn-sm"
-                      onClick={handleCloseModal}
-                    >
-                      <i className="bi bi-x me-1"></i>
-                      Fechar
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <GuidedTutorial progress={tutorialProgress} onDismiss={() => setTutorialDismissed(true)} />
 
       {/* Header */}
       <div className="row bg-primary text-white py-3 shadow-sm">
@@ -432,7 +374,8 @@ const MessagePage = () => {
             </div>
             <div className="d-flex align-items-center gap-2">
               <button 
-                className={`btn btn-outline-light btn-sm ${!algorithmConfirmed ? 'btn-warning text-dark' : ''}`}
+                className={`btn btn-outline-light btn-sm ${!algorithmConfirmed ? 'btn-warning text-dark' : ''}${tutorialClass('panel-button')}`}
+                {...tutorialHint('panel-button')}
                 onClick={() => setShowCryptoPanel(!showCryptoPanel)}
                 title="Configurações de criptografia"
               >
@@ -477,7 +420,8 @@ const MessagePage = () => {
                     </label>
                     <select 
                       id="algorithmSelect"
-                      className={`form-select form-select-sm ${!algorithmConfirmed ? 'border-warning' : ''}`}
+                      className={`form-select form-select-sm ${!algorithmConfirmed ? 'border-warning' : ''}${tutorialClass('algorithm-select')}`}
+                      {...tutorialHint('algorithm-select')}
                       value={selectedAlgorithm}
                       onChange={(e) => handleAlgorithmChange(e.target.value as CryptoAlgorithm)}
                       disabled={algorithmLocked || cryptoInitializing || !cryptoEnabled}
@@ -493,7 +437,8 @@ const MessagePage = () => {
                     {!algorithmConfirmed && cryptoEnabled && (
                       <div className="mt-2">
                         <button 
-                          className="btn btn-warning btn-sm fw-semibold"
+                          className={`btn btn-warning btn-sm fw-semibold${tutorialClass('confirm-button')}`}
+                          {...tutorialHint('confirm-button')}
                           onClick={handleConfirmAlgorithm}
                           disabled={cryptoInitializing}
                         >
@@ -611,7 +556,8 @@ const MessagePage = () => {
                   {/* NOVO: Botão para inicializar criptografia manualmente */}
                   {algorithmConfirmed && cryptoEnabled && !cryptoInitialized && !cryptoInitializing && (
                     <button 
-                      className="btn btn-success btn-sm fw-semibold"
+                      className={`btn btn-success btn-sm fw-semibold${tutorialClass('initialize-button')}`}
+                      {...tutorialHint('initialize-button')}
                       onClick={handleInitializeCryptography}
                       title="Inicializar criptografia e configurar chaves"
                     >
@@ -725,7 +671,8 @@ const MessagePage = () => {
                   Para começar a conversar, configure o algoritmo de criptografia no Painel E2E.
                 </p>
                 <button 
-                  className="btn btn-warning"
+                  className={`btn btn-warning${tutorialClass('panel-button')}`}
+                  {...tutorialHint('panel-button')}
                   onClick={() => setShowCryptoPanel(true)}
                 >
                   <i className="bi bi-gear me-2"></i>
@@ -743,7 +690,8 @@ const MessagePage = () => {
                   Agora inicialize a criptografia para começar a conversar.
                 </p>
                 <button 
-                  className="btn btn-success me-2"
+                  className={`btn btn-success me-2${tutorialClass('initialize-button')}`}
+                  {...tutorialHint('initialize-button')}
                   onClick={handleInitializeCryptography}
                 >
                   <i className="bi bi-key me-2"></i>
@@ -879,7 +827,8 @@ const MessagePage = () => {
               <div className="input-group">
                 <input
                   type="text"
-                  className={`form-control ${sendError ? 'is-invalid' : ''}`}
+                  className={`form-control ${sendError ? 'is-invalid' : ''}${tutorialClass('message-input')}`}
+                  {...tutorialHint('message-input')}
                   placeholder={
                     cryptoEnabled && cryptoInitialized 
                       ? `Digite sua mensagem (será criptografada com ${CryptoProviderFactory.getAlgorithmDisplayName(selectedAlgorithm)})...` 

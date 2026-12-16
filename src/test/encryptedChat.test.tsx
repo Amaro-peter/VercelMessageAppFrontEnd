@@ -1,0 +1,55 @@
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { routes } from '../routes/router';
+import { FakeBackend, providerFor } from './fakeBackend';
+
+const KYBER768 = 'CRYSTALS-KYBER (MlKem768) + AES-GCM';
+
+describe('encrypted chat guided by the tutorial (real ML-KEM, backend faked at HTTP level)', () => {
+  it('User A follows the 5 steps and sends a message only User B can decrypt', async () => {
+    const backend = new FakeBackend();
+    vi.stubGlobal('fetch', vi.fn(backend.fetch));
+    vi.stubGlobal('alert', vi.fn());
+    const user = userEvent.setup();
+    render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/'] })} />);
+
+    await user.click(screen.getByRole('button', { name: 'Começar como User A' }));
+
+    expect(await screen.findByText('Passo 1 de 5')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Painel E2E' }));
+
+    expect(screen.getByText('Passo 2 de 5')).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox'), 'CRYSTALS-KYBER (MlKem768)');
+
+    expect(screen.getByText('Passo 3 de 5')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirmar Algoritmo' }));
+
+    expect(screen.getByText('Passo 4 de 5')).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Inicializar Criptografia' })[0]);
+
+    expect(await screen.findByText('Passo 5 de 5', {}, { timeout: 10000 })).toBeInTheDocument();
+    const input = screen.getByRole('textbox');
+    expect(input).toHaveAccessibleDescription(
+      'Ela é cifrada com a chave pública do outro usuário (ML-KEM + AES-GCM) antes de sair do navegador.');
+    await user.type(input, 'Olá B, mensagem pós-quântica');
+    await user.click(screen.getByRole('button', { name: /Enviar \(E2E\)/ }));
+
+    expect(await screen.findByText('Pronto! Sua mensagem foi enviada com criptografia pós-quântica.', {}, { timeout: 10000 }))
+      .toBeInTheDocument();
+
+    // A published an ML-KEM-768 key; B (never logged in) got a server-provisioned one.
+    expect(backend.keys.get('userA@gmail.com')?.algorithm).toBe(KYBER768);
+    expect(backend.keys.get('userB@gmail.com')?.algorithm).toBe(KYBER768);
+
+    // The backend only ever saw ciphertext, and B's private key decrypts it.
+    expect(backend.messages).toHaveLength(1);
+    const [stored] = backend.messages;
+    expect(stored).toMatchObject({ sender: 'userA@gmail.com', receiver: 'userB@gmail.com', content: '[ENCRYPTED]', encrypted: true });
+    expect(JSON.stringify(stored)).not.toContain('mensagem pós-quântica');
+    const provider = providerFor(KYBER768)!;
+    const bPrivateKey = provider.importPrivateKey(backend.generatedPrivateKeys.get('userB@gmail.com')!);
+    expect(await provider.decrypt(stored.encryptedData!, bPrivateKey)).toBe('Olá B, mensagem pós-quântica');
+  }, 30000);
+});

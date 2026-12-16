@@ -1,21 +1,23 @@
-import { createBrowserRouter } from "react-router-dom";
-import LoginPage from "../pages/LoginPage";
+import { createBrowserRouter, type RouteObject } from "react-router-dom";
+import WelcomePage from "../pages/WelcomePage";
 import MessagePage from "../pages/MessagePage";
 
-const router = createBrowserRouter([
+export const routes: RouteObject[] = [
     {
         path: "/",
         children: [
             {
                 path: "",
-                element: <LoginPage />, 
+                element: <WelcomePage />,
             },
             {
                 path: "messages",
                 element: <MessagePage />,
             }
-        ] 
+        ]
     },
-]);
+];
+
+const router = createBrowserRouter(routes);
 
 export default router;

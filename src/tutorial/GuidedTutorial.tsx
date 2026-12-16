@@ -7,6 +7,8 @@ import './tutorial.css';
 interface GuidedTutorialProps {
   progress: TutorialProgress;
   onDismiss?: () => void;
+  /** The user acknowledged the public key step. */
+  onKeySeen?: () => void;
 }
 
 const SPOT_PADDING = 6;
@@ -61,7 +63,7 @@ const useTargetBox = (target: TutorialTarget | null) => {
   return box;
 };
 
-const GuidedTutorial = ({ progress, onDismiss }: GuidedTutorialProps) => {
+const GuidedTutorial = ({ progress, onDismiss, onKeySeen }: GuidedTutorialProps) => {
   const [dismissed, setDismissed] = useState(false);
   const step = dismissed ? null : currentTutorialStep(progress);
   const box = useTargetBox(step?.target ?? null);
@@ -112,7 +114,9 @@ const GuidedTutorial = ({ progress, onDismiss }: GuidedTutorialProps) => {
         role="dialog"
         aria-label="Tutorial guiado"
       >
-        {placement && <span className="tour-balloon__arrow" style={{ left: placement.arrowLeft }} aria-hidden="true" />}
+        {placement && placement.side !== 'docked' && (
+          <span className="tour-balloon__arrow" style={{ left: placement.arrowLeft }} aria-hidden="true" />
+        )}
         {step ? (
           <>
             <div className="tour-balloon__progress">
@@ -130,7 +134,12 @@ const GuidedTutorial = ({ progress, onDismiss }: GuidedTutorialProps) => {
             <p id={TUTORIAL_WHY_ID} className="tour-balloon__why">{step.why}</p>
             <div className="tour-balloon__action">
               <span>{step.instruction}</span>
-              <span className={`tour-control tour-control--${step.control.look}`}>{step.control.label}</span>
+              {step.control && (
+                <span className={`tour-control tour-control--${step.control.look}`}>{step.control.label}</span>
+              )}
+              {step.acknowledge && (
+                <button type="button" className="tour-balloon__ack" onClick={onKeySeen}>Entendi</button>
+              )}
             </div>
             <button type="button" className="tour-balloon__skip" onClick={dismiss}>
               Pular tutorial

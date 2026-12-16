@@ -64,11 +64,11 @@ describe('welcome → chat flow', () => {
     openAt('/');
     await userEvent.click(screen.getByRole('button', { name: 'Começar como User A' }));
 
-    expect(await screen.findByText('Passo 1 de 5')).toBeInTheDocument();
+    expect(await screen.findByText('Passo 1 de 6')).toBeInTheDocument();
     // the old modal and auto-opened panel appeared after 500 ms
     await new Promise((resolve) => setTimeout(resolve, 700));
     expect(screen.queryByText(/Antes de começar a conversar/)).not.toBeInTheDocument();
-    expect(screen.getByText('Passo 1 de 5')).toBeInTheDocument();
+    expect(screen.getByText('Passo 1 de 6')).toBeInTheDocument();
     expect(screen.getByText('Abra o Painel E2E')).toBeInTheDocument();
   });
 

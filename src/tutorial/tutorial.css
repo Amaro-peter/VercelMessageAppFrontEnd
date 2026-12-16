@@ -171,3 +171,22 @@
   .tour-spot { animation: none; transition: none; }
   .tour-balloon, .tour-dot { transition: none; }
 }
+
+.tour-balloon__ack {
+  padding: 4px 14px;
+  color: #14213d;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: #ffc107;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.tour-balloon__ack:hover { background: #ffcd39; }
+
+.tour-balloon__ack:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}

@@ -7,6 +7,7 @@ import { useCryptography } from '../hooks/useCryptography';
 import { CryptoAlgorithm, CryptoProviderFactory } from '../e2e/factory/CryptoProviderFactory';
 import { API_BASE } from '../config/api';
 import GuidedTutorial from '../tutorial/GuidedTutorial';
+import PublicKeyCard from '../components/PublicKeyCard';
 import { currentTutorialStep, TUTORIAL_WHY_ID, type TutorialProgress, type TutorialTarget } from '../tutorial/tutorialSteps';
 
 const MessagePage = () => {
@@ -19,6 +20,7 @@ const MessagePage = () => {
   const [algorithmChosen, setAlgorithmChosen] = useState<boolean>(false);
   const [encryptedMessageSent, setEncryptedMessageSent] = useState<boolean>(false);
   const [tutorialDismissed, setTutorialDismissed] = useState<boolean>(false);
+  const [keySeen, setKeySeen] = useState<boolean>(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   
   const { user, logout } = useSession();
@@ -106,12 +108,16 @@ const MessagePage = () => {
     cryptoInitialized: cryptoInitialized
   });
 
+  // Chave pública do usuário, exibida no Painel E2E depois de inicializar
+  const myPublicKey = algorithmConfirmed && cryptoEnabled && cryptoInitialized ? getPublicKey() : null;
+
   // Tutorial guiado: aponta (destaca e descreve) o elemento que o passo atual pede
   const tutorialProgress: TutorialProgress = {
     panelOpen: showCryptoPanel,
     algorithmChosen,
     algorithmConfirmed,
     cryptoInitialized,
+    keySeen,
     messageSent: encryptedMessageSent,
   };
   const tutorialStep = tutorialDismissed ? null : currentTutorialStep(tutorialProgress);
@@ -155,8 +161,7 @@ const MessagePage = () => {
       if (keySuccess) {
         console.log(`✅ Chave do destinatário carregada: ${receiverId}`);
         debugKeys();
-        // NOVO: Fechar painel após inicialização bem-sucedida
-        setShowCryptoPanel(false);
+        // O painel fica aberto: ele mostra a chave pública recém-preparada
       } else {
         console.warn(`⚠️ Falha ao carregar chave do destinatário: ${receiverId}`);
       }
@@ -310,6 +315,7 @@ const MessagePage = () => {
       setAlgorithmConfirmed(false);
       setAlgorithmLocked(false);
       setAlgorithmChosen(false);
+      setKeySeen(false);
       setShowCryptoPanel(true);
     }
   };
@@ -340,7 +346,11 @@ const MessagePage = () => {
 
   return (
     <div className="container-fluid vh-100 d-flex flex-column bg-light">
-      <GuidedTutorial progress={tutorialProgress} onDismiss={() => setTutorialDismissed(true)} />
+      <GuidedTutorial
+        progress={tutorialProgress}
+        onDismiss={() => setTutorialDismissed(true)}
+        onKeySeen={() => setKeySeen(true)}
+      />
 
       {/* Header */}
       <div className="row bg-primary text-white py-3 shadow-sm">
@@ -519,6 +529,15 @@ const MessagePage = () => {
                         </div>
                       </div>
                     </div>
+                  )}
+
+                  {/* Chave pública do usuário, depois de inicializar */}
+                  {myPublicKey && (
+                    <PublicKeyCard
+                      publicKey={myPublicKey}
+                      level={Number(selectedAlgorithm.split('-').pop())}
+                      {...tutorialHint('public-key-card')}
+                    />
                   )}
 
                   {/* Aviso sobre necessidade de confirmação */}

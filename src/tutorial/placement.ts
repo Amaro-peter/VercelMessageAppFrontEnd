@@ -8,8 +8,8 @@ export interface Box {
 export interface BalloonPlacement {
   top: number;
   left: number;
-  /** Side of the target the balloon sits on. */
-  side: 'below' | 'above';
+  /** Side of the target the balloon sits on; 'docked' when it fits on neither side (tall target). */
+  side: 'below' | 'above' | 'docked';
   /** Horizontal position of the arrow inside the balloon, in px. */
   arrowLeft: number;
 }
@@ -24,7 +24,16 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 export const placeBalloon = (target: Box, balloon: { width: number; height: number }, viewport: { width: number; height: number }): BalloonPlacement => {
   const spaceBelow = viewport.height - (target.top + target.height);
   const spaceAbove = target.top;
-  const side = spaceBelow >= balloon.height + GAP + MARGIN || spaceBelow >= spaceAbove ? 'below' : 'above';
+  const needed = balloon.height + GAP + MARGIN;
+
+  // A target taller than the screen leaves no room on either side: dock at the bottom so the
+  // start of the target (where its title is) stays visible.
+  if (spaceBelow < needed && spaceAbove < needed) {
+    const left = clamp((viewport.width - balloon.width) / 2, MARGIN, viewport.width - balloon.width - MARGIN);
+    return { top: viewport.height - balloon.height - MARGIN, left, side: 'docked', arrowLeft: 0 };
+  }
+
+  const side = spaceBelow >= needed || spaceBelow >= spaceAbove ? 'below' : 'above';
 
   const rawTop = side === 'below' ? target.top + target.height + GAP : target.top - GAP - balloon.height;
   const top = clamp(rawTop, MARGIN, viewport.height - balloon.height - MARGIN);

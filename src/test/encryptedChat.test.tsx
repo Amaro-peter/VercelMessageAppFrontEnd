@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { routes } from '../routes/router';
@@ -8,7 +8,7 @@ import { FakeBackend, providerFor } from './fakeBackend';
 const KYBER768 = 'CRYSTALS-KYBER (MlKem768) + AES-GCM';
 
 describe('encrypted chat guided by the tutorial (real ML-KEM, backend faked at HTTP level)', () => {
-  it('User A follows the 5 steps and sends a message only User B can decrypt', async () => {
+  it('User A follows the 6 steps and sends a message only User B can decrypt', async () => {
     const backend = new FakeBackend();
     vi.stubGlobal('fetch', vi.fn(backend.fetch));
     vi.stubGlobal('alert', vi.fn());
@@ -17,20 +17,35 @@ describe('encrypted chat guided by the tutorial (real ML-KEM, backend faked at H
 
     await user.click(screen.getByRole('button', { name: 'Começar como User A' }));
 
-    expect(await screen.findByText('Passo 1 de 5')).toBeInTheDocument();
+    expect(await screen.findByText('Passo 1 de 6')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Painel E2E' }));
 
-    expect(screen.getByText('Passo 2 de 5')).toBeInTheDocument();
+    expect(screen.getByText('Passo 2 de 6')).toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox'), 'CRYSTALS-KYBER (MlKem768)');
 
-    expect(screen.getByText('Passo 3 de 5')).toBeInTheDocument();
+    expect(screen.getByText('Passo 3 de 6')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Confirmar Algoritmo' }));
 
-    expect(screen.getByText('Passo 4 de 5')).toBeInTheDocument();
+    expect(screen.getByText('Passo 4 de 6')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: 'Inicializar Criptografia' })[0]);
 
-    expect(await screen.findByText('Passo 5 de 5', {}, { timeout: 10000 })).toBeInTheDocument();
-    const input = screen.getByRole('textbox');
+    // Step 5: the panel stays open and shows the public key card
+    expect(await screen.findByText('Passo 5 de 6', {}, { timeout: 10000 })).toBeInTheDocument();
+    const card = screen.getByRole('region', { name: 'Sua chave pública' });
+    expect(card).toHaveAccessibleDescription(
+      'Ela é o cadeado que você distribui: o outro usuário a usa para trancar mensagens que só você abre.');
+    expect(within(card).getByText('Prazer, sua chave pública!')).toBeInTheDocument();
+    // FIPS 203: an ML-KEM-768 encapsulation (public) key is 1184 bytes
+    expect(within(card).getByText(
+      '1.184 bytes de matemática de reticulados (ML-KEM-768). Uma chave clássica de curva elíptica (X25519) tem só 32.'))
+      .toBeInTheDocument();
+    expect(within(card).getByText('Pode mostrar para o mundo todo: ela só tranca, não destranca.')).toBeInTheDocument();
+    expect(within(card).getByRole('img', { name: 'Arte em reticulado desenhada com os bytes da sua chave' })).toBeInTheDocument();
+    expect(within(card).getByLabelText('Chave completa (base64)').textContent).toBe(backend.keys.get('userA@gmail.com')?.publicKey);
+    await user.click(screen.getByRole('button', { name: 'Entendi' }));
+
+    expect(screen.getByText('Passo 6 de 6')).toBeInTheDocument();
+    const input = screen.getByPlaceholderText(/Digite sua mensagem/);
     expect(input).toHaveAccessibleDescription(
       'Ela é cifrada com a chave pública do outro usuário (ML-KEM + AES-GCM) antes de sair do navegador.');
     await user.type(input, 'Olá B, mensagem pós-quântica');

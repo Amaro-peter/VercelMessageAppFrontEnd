@@ -3,11 +3,13 @@ export interface TutorialProgress {
   algorithmChosen: boolean;
   algorithmConfirmed: boolean;
   cryptoInitialized: boolean;
+  /** The user clicked 'Entendi' on the public key step. */
+  keySeen: boolean;
   messageSent: boolean;
 }
 
 /** The chat element a step asks the user to use. */
-export type TutorialTarget = 'panel-button' | 'algorithm-select' | 'confirm-button' | 'initialize-button' | 'message-input';
+export type TutorialTarget = 'panel-button' | 'algorithm-select' | 'confirm-button' | 'initialize-button' | 'public-key-card' | 'message-input';
 
 /** How the preview of the control looks, so it resembles the real one on screen. */
 export type ControlLook = 'warning' | 'success' | 'select';
@@ -19,7 +21,10 @@ export interface TutorialStep {
   target: TutorialTarget;
   /** What to do with the control, shown next to its preview. */
   instruction: string;
-  control: { label: string; look: ControlLook };
+  /** Preview of the on-screen control to use; absent when the step is acknowledged in the balloon itself. */
+  control?: { label: string; look: ControlLook };
+  /** The step has no on-screen action: the balloon offers 'Entendi'. */
+  acknowledge?: boolean;
 }
 
 /** id of the current step's explanation, used as the target's accessible description. */
@@ -60,6 +65,14 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     number: 5,
+    title: 'Conheça sua chave pública',
+    why: 'Ela é o cadeado que você distribui: o outro usuário a usa para trancar mensagens que só você abre.',
+    target: 'public-key-card',
+    instruction: 'Dê uma olhada no cartão da sua chave e clique em',
+    acknowledge: true,
+  },
+  {
+    number: 6,
     title: 'Escreva e envie uma mensagem',
     why: 'Ela é cifrada com a chave pública do outro usuário (ML-KEM + AES-GCM) antes de sair do navegador.',
     target: 'message-input',
@@ -68,10 +81,10 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
 ];
 
-/** Current step (1-5) for the chat's state, or null once a message was sent. */
+/** Current step (1-6) for the chat's state, or null once a message was sent. */
 export const currentTutorialStep = (p: TutorialProgress): TutorialStep | null => {
   if (p.messageSent) return null;
-  if (p.cryptoInitialized) return TUTORIAL_STEPS[4];
+  if (p.cryptoInitialized) return p.keySeen ? TUTORIAL_STEPS[5] : TUTORIAL_STEPS[4];
   if (p.algorithmConfirmed) return TUTORIAL_STEPS[3];
   // Choosing and confirming happen inside the panel: if it is closed, reopen it first.
   if (!p.panelOpen) return TUTORIAL_STEPS[0];

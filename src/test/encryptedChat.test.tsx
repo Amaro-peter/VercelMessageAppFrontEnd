@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { routes } from '../routes/router';
@@ -158,5 +158,47 @@ describe('encrypted chat guided by the tutorial (real ML-KEM, backend faked at H
     const aPrivate = kyber512.importPrivateKey(backend.keys.get('userA@gmail.com')!.escrowedPrivateKey!);
     expect(await kyber512.decrypt(reply.encryptedData!, aPrivate)).toBe('Oi A, aqui é o 1024');
   }, 60000);
+
+  it('your own sent messages stay readable after a reload, and show a note in another browser', async () => {
+    const backend = new FakeBackend();
+    vi.stubGlobal('fetch', vi.fn(backend.fetch));
+    vi.stubGlobal('alert', vi.fn());
+    const user = userEvent.setup();
+    const openChat = (path: string) =>
+      render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />);
+    const setUp = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Painel E2E' }));
+      await user.selectOptions(screen.getByRole('combobox'), 'CRYSTALS-KYBER (MlKem768)');
+      await user.click(screen.getByRole('button', { name: 'Confirmar Algoritmo' }));
+      await user.click(screen.getAllByRole('button', { name: 'Inicializar Criptografia' })[0]);
+      await screen.findByText('Passo 5 de 6', {}, { timeout: 10000 });
+    };
+
+    openChat('/');
+    await user.click(screen.getByRole('button', { name: 'Começar como User A' }));
+    await setUp();
+    await user.click(screen.getByRole('button', { name: 'Entendi' }));
+    await user.type(screen.getByPlaceholderText(/Digite sua mensagem/), 'Minha mensagem cifrada');
+    await user.click(screen.getByRole('button', { name: /Enviar \(E2E\)/ }));
+    await screen.findByText('Pronto! Sua mensagem foi enviada com criptografia pós-quântica.', {}, { timeout: 10000 });
+
+    // Reload the page in the same browser.
+    cleanup();
+    openChat('/messages');
+    await setUp();
+    expect(await screen.findByText('Minha mensagem cifrada', {}, { timeout: 20000 })).toBeInTheDocument();
+    expect(screen.queryByText(/Erro ao recuperar/)).not.toBeInTheDocument();
+
+    // Another browser: same user, nothing stored locally.
+    cleanup();
+    localStorage.clear();
+    localStorage.setItem('user', JSON.stringify({ username: 'userA@gmail.com' }));
+    openChat('/messages');
+    await setUp();
+    expect(await screen.findByText('🔒 Enviada com criptografia — só User B consegue ler', {}, { timeout: 20000 }))
+      .toBeInTheDocument();
+    expect(screen.queryByText('Minha mensagem cifrada')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Erro ao recuperar|Conteúdo original não disponível/)).not.toBeInTheDocument();
+  }, 90000);
 });
 

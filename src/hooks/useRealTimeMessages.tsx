@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { EncryptedMessage } from '../e2e/interface/ICryptoProvider';
 import { API_BASE } from '../config/api';
+import { rememberSentMessage, sentElsewhereNote, sentMessageCopy } from '../e2e/sentMessages';
 
 interface Message {
   id?: number;
@@ -91,39 +92,21 @@ export const useRealTimeMessages = ({
     if (rawMessage.sender === currentUser) {
       console.log(`📤 Processando mensagem própria (${rawMessage.id})`);
       
-      // Se temos o conteúdo original em cache, usar ele
-      if (rawMessage.id && ownMessagesCache.current.has(rawMessage.id)) {
-        const originalContent = ownMessagesCache.current.get(rawMessage.id)!;
-        console.log(`✅ Usando conteúdo original do cache para mensagem ${rawMessage.id}: "${originalContent}"`);
+      // Conteúdo original: da memória desta sessão ou da cópia guardada neste navegador.
+      // (A mensagem foi trancada só para o destinatário: o remetente não consegue decifrá-la.)
+      const originalContent = rawMessage.id
+        ? ownMessagesCache.current.get(rawMessage.id) ?? sentMessageCopy(currentUser, rawMessage.id)
+        : undefined;
+      if (originalContent !== undefined) {
         processedMessage = {
           ...rawMessage,
           content: originalContent
         };
       } else if (rawMessage.content === '[ENCRYPTED]') {
-        // Se não temos o cache e veio como [ENCRYPTED], tentar descriptografar nossa própria mensagem
-        console.warn(`⚠️ Mensagem própria veio como [ENCRYPTED], tentando descriptografar...`);
-        
-        if (rawMessage.encrypted && rawMessage.encryptedData && onDecryptMessage && cryptoInitialized) {
-          try {
-            const decryptedContent = await onDecryptMessage(rawMessage.encryptedData);
-            processedMessage = {
-              ...rawMessage,
-              content: decryptedContent
-            };
-            console.log(`✅ Mensagem própria descriptografada: "${decryptedContent}"`);
-          } catch (err) {
-            console.error(`❌ Erro ao descriptografar mensagem própria ${rawMessage.id}:`, err);
-            processedMessage = {
-              ...rawMessage,
-              content: '[Erro ao recuperar conteúdo próprio]'
-            };
-          }
-        } else {
-          processedMessage = {
-            ...rawMessage,
-            content: '[Conteúdo original não disponível]'
-          };
-        }
+        processedMessage = {
+          ...rawMessage,
+          content: sentElsewhereNote(rawMessage.receiver)
+        };
       }
       // Se content não é [ENCRYPTED], manter como está
     }
@@ -337,6 +320,7 @@ export const useRealTimeMessages = ({
       // CORREÇÃO: Para mensagens próprias, armazenar o conteúdo original no cache
       if (message.sender === currentUser && message.id) {
         ownMessagesCache.current.set(message.id, message.content);
+        rememberSentMessage(currentUser, message.id, message.content);
         console.log(`💾 Conteúdo original armazenado no cache para mensagem ${message.id}: "${message.content}"`);
       }
 

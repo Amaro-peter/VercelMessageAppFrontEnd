@@ -75,7 +75,13 @@ export class KeyManager {
       }
 
       const parsed: StoredKeyPair = JSON.parse(storedData);
-      
+
+      // A pair made for another ML-KEM variant can't be used (or published) as this one:
+      // treat it as absent so a pair for the chosen algorithm replaces it.
+      if (parsed.algorithm !== this.cryptoProvider.getAlgorithmName()) {
+        return null;
+      }
+
       return {
         publicKey: this.cryptoProvider.importPublicKey(parsed.publicKey),
         privateKey: this.cryptoProvider.importPrivateKey(parsed.privateKey)

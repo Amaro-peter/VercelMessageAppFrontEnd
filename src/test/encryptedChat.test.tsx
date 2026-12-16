@@ -67,4 +67,41 @@ describe('encrypted chat guided by the tutorial (real ML-KEM, backend faked at H
     const bPrivateKey = provider.importPrivateKey(backend.generatedPrivateKeys.get('userB@gmail.com')!);
     expect(await provider.decrypt(stored.encryptedData!, bPrivateKey)).toBe('Olá B, mensagem pós-quântica');
   }, 30000);
+
+  it('replaces a key stored for another ML-KEM variant instead of publishing it under the chosen one', async () => {
+    // This browser already holds an ML-KEM-512 pair for User A (e.g. from an earlier session).
+    const kyber512 = providerFor('CRYSTALS-KYBER (MlKem512) + AES-GCM')!;
+    const old = await kyber512.generateKeyPair();
+    localStorage.setItem('e2e_keys_userA@gmail.com', JSON.stringify({
+      publicKey: kyber512.exportPublicKey(old.publicKey),
+      privateKey: kyber512.exportPrivateKey(old.privateKey),
+      algorithm: kyber512.getAlgorithmName(),
+      createdAt: new Date().toISOString(),
+      userId: 'userA@gmail.com',
+    }));
+    const backend = new FakeBackend();
+    vi.stubGlobal('fetch', vi.fn(backend.fetch));
+    vi.stubGlobal('alert', vi.fn());
+    const user = userEvent.setup();
+    render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/'] })} />);
+
+    await user.click(screen.getByRole('button', { name: 'Começar como User A' }));
+    await user.click(await screen.findByRole('button', { name: 'Painel E2E' }));
+    await user.selectOptions(screen.getByRole('combobox'), 'CRYSTALS-KYBER (MlKem768)');
+    await user.click(screen.getByRole('button', { name: 'Confirmar Algoritmo' }));
+    await user.click(screen.getAllByRole('button', { name: 'Inicializar Criptografia' })[0]);
+    expect(await screen.findByText('Passo 5 de 6', {}, { timeout: 10000 })).toBeInTheDocument();
+
+    // The published key really is ML-KEM-768: FIPS 203 fixes its size at 1184 bytes.
+    const published = backend.keys.get('userA@gmail.com')!;
+    expect(published.algorithm).toBe(KYBER768);
+    expect(atob(published.publicKey)).toHaveLength(1184);
+    // ...and it pairs with the private key this browser now keeps: B can write to A.
+    const stored = JSON.parse(localStorage.getItem('e2e_keys_userA@gmail.com')!);
+    expect(stored.algorithm).toBe(KYBER768);
+    const kyber768 = providerFor(KYBER768)!;
+    const toA = await kyber768.encrypt('Oi A, de B', kyber768.importPublicKey(published.publicKey));
+    expect(await kyber768.decrypt(toA, kyber768.importPrivateKey(stored.privateKey))).toBe('Oi A, de B');
+  }, 30000);
 });
+

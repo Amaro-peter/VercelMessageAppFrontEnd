@@ -40,7 +40,7 @@ describe('encrypted chat guided by the tutorial (real ML-KEM, backend faked at H
       '1.184 bytes de matemática de reticulados (ML-KEM-768). Uma chave clássica de curva elíptica (X25519) tem só 32.'))
       .toBeInTheDocument();
     expect(within(card).getByText('Pode mostrar para o mundo todo: ela só tranca, não destranca.')).toBeInTheDocument();
-    expect(within(card).getByRole('img', { name: 'Arte em reticulado desenhada com os bytes da sua chave' })).toBeInTheDocument();
+    expect(within(card).queryByRole('img')).not.toBeInTheDocument();
     expect(within(card).getByLabelText('Chave completa (base64)').textContent).toBe(backend.keys.get('userA@gmail.com')?.publicKey);
     await user.click(screen.getByRole('button', { name: 'Entendi' }));
 

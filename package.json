@@ -10,7 +10,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@dashlane/pqc-kem-saber-browser": "^1.0.0",
     "@types/crypto-js": "^4.2.2",
     "bootstrap": "^5.3.7",
     "crypto-js": "^4.2.0",

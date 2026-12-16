@@ -12,7 +12,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom'],
-          crypto: ['crypto-js', '@dashlane/pqc-kem-saber-browser', 'crystals-kyber-js']
+          crypto: ['crypto-js', 'crystals-kyber-js']
         }
       }
     }
